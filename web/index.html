@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sleep trainer clock configurator</title>
+  <link rel="stylesheet" href="style.css?v=4" />
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <h1>Sleep trainer clock configurator</h1>
+      <p class="subtitle">
+        Pick your mode images, set timers and optional Wi-Fi/MQTT settings, then flash your ESP32-S3-Touch-LCD-2.1 over USB directly from the browser.
+      </p>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="serial-warning" class="alert alert-warning hidden">
+      <strong>USB flashing is not supported in this browser.</strong>
+      The Web Serial API requires Chrome, Edge, or Brave on desktop. You can still configure your settings and download <code>clockdata.bin</code>.
+    </div>
+
+    <div class="toolbar">
+      <span class="hint">Save or restore your full setup (modes, timers, transitions, Wi-Fi and MQTT settings):</span>
+      <div class="btn-group">
+        <button id="btn-export-cfg" class="btn btn-secondary btn-sm" type="button">Export config (.json)</button>
+        <label class="btn btn-secondary btn-sm file-label">
+          Import config (.json)
+          <input id="input-import-cfg" type="file" accept="application/json" />
+        </label>
+      </div>
+    </div>
+
+    <!-- SECTION 1: IMAGES -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>1. Mode images</h2>
+          <p class="hint">Drag and drop PNG, JPG, or WebP images, or keep the built-in illustrations. The preview shows the 480×480 circular crop.</p>
+        </div>
+        <button id="btn-reset-images" class="btn btn-secondary btn-sm" type="button">Reset illustrations</button>
+      </div>
+
+      <div class="images-grid">
+        <div class="image-slot" data-slot="day">
+          <div class="slot-title">☀️ Day</div>
+          <div class="preview-ring">
+            <canvas id="canvas-day" width="480" height="480"></canvas>
+          </div>
+          <label class="file-btn">
+            Choose image
+            <input type="file" accept="image/*" data-slot-input="day" />
+          </label>
+          <div class="slot-controls">
+            <label>Zoom <input type="range" min="0.5" max="2.5" step="0.05" value="1" data-slot-zoom="day" /></label>
+            <label><span>Background color</span> <input type="color" value="#1e88e5" data-slot-bg="day" /></label>
+          </div>
+        </div>
+
+        <div class="image-slot" data-slot="nap">
+          <div class="slot-header">
+            <div class="slot-title">☁️ Nap</div>
+            <label class="slot-enable" title="Enable or disable Nap mode">
+              <input type="checkbox" id="cfg-nap-enabled" checked />
+              <span>Enabled</span>
+            </label>
+          </div>
+          <div class="preview-ring">
+            <canvas id="canvas-nap" width="480" height="480"></canvas>
+          </div>
+          <label class="file-btn">
+            Choose image
+            <input type="file" accept="image/*" data-slot-input="nap" />
+          </label>
+          <div class="slot-controls">
+            <label>Zoom <input type="range" min="0.5" max="2.5" step="0.05" value="1" data-slot-zoom="nap" /></label>
+            <label><span>Background color</span> <input type="color" value="#4a6572" data-slot-bg="nap" /></label>
+          </div>
+        </div>
+
+        <div class="image-slot" data-slot="evening">
+          <div class="slot-header">
+            <div class="slot-title">🌇 Evening</div>
+            <label class="slot-enable" title="Enable or disable Evening mode">
+              <input type="checkbox" id="cfg-evening-enabled" checked />
+              <span>Enabled</span>
+            </label>
+          </div>
+          <div class="preview-ring">
+            <canvas id="canvas-evening" width="480" height="480"></canvas>
+          </div>
+          <label class="file-btn">
+            Choose image
+            <input type="file" accept="image/*" data-slot-input="evening" />
+          </label>
+          <div class="slot-controls">
+            <label>Zoom <input type="range" min="0.5" max="2.5" step="0.05" value="1" data-slot-zoom="evening" /></label>
+            <label><span>Background color</span> <input type="color" value="#6a1b4d" data-slot-bg="evening" /></label>
+          </div>
+        </div>
+
+        <div class="image-slot" data-slot="night">
+          <div class="slot-title">🌙 Night</div>
+          <div class="preview-ring">
+            <canvas id="canvas-night" width="480" height="480"></canvas>
+          </div>
+          <label class="file-btn">
+            Choose image
+            <input type="file" accept="image/*" data-slot-input="night" />
+          </label>
+          <div class="slot-controls">
+            <label>Zoom <input type="range" min="0.5" max="2.5" step="0.05" value="1" data-slot-zoom="night" /></label>
+            <label><span>Background color</span> <input type="color" value="#080c1a" data-slot-bg="night" /></label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: MODES & TIMERS -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>2. Modes, timers, and brightness</h2>
+          <p class="hint">In manual mode, a short tap cycles through <strong id="cycle-preview">Day → Nap → Evening → Night → Off</strong>.</p>
+        </div>
+      </div>
+
+      <div class="toggles-row">
+        <label class="toggle">
+          <input type="checkbox" id="cfg-manual-default" checked />
+          <span>Start in manual (vacation) mode by default</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="cfg-allow-toggle" checked />
+          <span>Switch between manual and MQTT mode with a 3-second press</span>
+        </label>
+      </div>
+
+      <div class="modes-table">
+        <div class="modes-table-head">
+          <span>Mode</span>
+          <span>Brightness (%)</span>
+          <span>Auto-transition after (min)</span>
+          <span>Then switch to</span>
+        </div>
+
+        <div class="mode-row" data-mode-row="day">
+          <div class="mode-name">☀️ Day</div>
+          <div class="field">
+            <input type="number" id="cfg-bri-day" min="1" max="100" value="15" aria-label="Day brightness" />
+          </div>
+          <div class="field">
+            <input type="number" id="cfg-dur-day" min="0" max="1440" value="120" aria-label="Day duration" />
+            <small>0 = stay in mode</small>
+          </div>
+          <div class="field">
+            <select id="cfg-next-day" data-next-select="day" aria-label="Day next mode"></select>
+          </div>
+        </div>
+
+        <div class="mode-row" data-mode-row="nap">
+          <div class="mode-name">☁️ Nap</div>
+          <div class="field">
+            <input type="number" id="cfg-bri-nap" min="1" max="100" value="5" aria-label="Nap brightness" />
+          </div>
+          <div class="field">
+            <input type="number" id="cfg-dur-nap" min="0" max="1440" value="120" aria-label="Nap duration" />
+            <small>0 = stay in mode</small>
+          </div>
+          <div class="field">
+            <select id="cfg-next-nap" data-next-select="nap" aria-label="Nap next mode"></select>
+          </div>
+        </div>
+
+        <div class="mode-row" data-mode-row="evening">
+          <div class="mode-name">🌇 Evening</div>
+          <div class="field">
+            <input type="number" id="cfg-bri-evening" min="1" max="100" value="15" aria-label="Evening brightness" />
+          </div>
+          <div class="field">
+            <input type="number" id="cfg-dur-evening" min="0" max="1440" value="30" aria-label="Evening duration" />
+            <small>0 = stay in mode</small>
+          </div>
+          <div class="field">
+            <select id="cfg-next-evening" data-next-select="evening" aria-label="Evening next mode"></select>
+          </div>
+        </div>
+
+        <div class="mode-row" data-mode-row="night">
+          <div class="mode-name">🌙 Night</div>
+          <div class="field">
+            <input type="number" id="cfg-bri-night" min="1" max="100" value="5" aria-label="Night brightness" />
+          </div>
+          <div class="field">
+            <input type="number" id="cfg-dur-night" min="0" max="1440" value="660" aria-label="Night duration" />
+            <small>660 min = 11h</small>
+          </div>
+          <div class="field">
+            <select id="cfg-next-night" data-next-select="night" aria-label="Night next mode"></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: WIFI & MQTT -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>3. Automatic mode (Wi-Fi and MQTT)</h2>
+          <p class="hint">Optional. Control the active mode and brightness from Home Assistant, Node-RED, or another MQTT client.</p>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="cfg-mqtt-enabled" />
+          <span>Enable Wi-Fi and MQTT</span>
+        </label>
+      </div>
+
+      <div id="mqtt-fields" class="mqtt-fields hidden">
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="cfg-wifi-ssid">Wi-Fi SSID</label>
+            <input type="text" id="cfg-wifi-ssid" placeholder="MyWiFiNetwork" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-wifi-pass">Wi-Fi Password</label>
+            <input type="password" id="cfg-wifi-pass" placeholder="••••••••" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="field">
+            <label for="cfg-mqtt-server">MQTT Broker (IP or hostname)</label>
+            <input type="text" id="cfg-mqtt-server" placeholder="192.168.1.50" />
+          </div>
+          <div class="field">
+            <label for="cfg-mqtt-port">Port</label>
+            <input type="number" id="cfg-mqtt-port" min="1" max="65535" value="1883" />
+          </div>
+          <div class="field">
+            <label for="cfg-mqtt-topic">MQTT Topic</label>
+            <input type="text" id="cfg-mqtt-topic" value="sleepclock/set" />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="cfg-mqtt-user">MQTT Username (optional)</label>
+            <input type="text" id="cfg-mqtt-user" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-mqtt-pass">MQTT Password (optional)</label>
+            <input type="password" id="cfg-mqtt-pass" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="payload-box">
+          Expected JSON payload on topic:
+          <code>{"image": "day | nap | evening | night | off", "brightness": 1..100}</code>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: FLASH -->
+    <section class="card flash-card">
+      <div class="card-header">
+        <div>
+          <h2>4. Flash over USB</h2>
+          <p class="hint">
+            Connect your ESP32-S3-Touch-LCD-2.1 via USB-C. Everything runs locally in your browser, so your credentials stay on your computer.
+          </p>
+        </div>
+        <span id="firmware-status" class="pill pill-muted">Checking firmware...</span>
+      </div>
+
+      <div class="flash-actions">
+        <button id="btn-flash-full" class="btn btn-primary" type="button">
+          Install clock (firmware + config + images)
+        </button>
+        <button id="btn-flash-data" class="btn btn-accent" type="button">
+          Update config and images
+        </button>
+        <button id="btn-flash-images" class="btn btn-accent-alt" type="button">
+          Update images only (keep config)
+        </button>
+        <button id="btn-download-data" class="btn btn-secondary" type="button">
+          Download clockdata.bin
+        </button>
+      </div>
+
+      <div id="progress-wrap" class="progress-wrap hidden">
+        <div class="progress-info">
+          <span id="progress-label">Preparing...</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <details class="log-panel" open>
+        <summary>Flash log</summary>
+        <pre id="flash-log">Ready. Pick your images and settings, then choose a flash option.</pre>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      Sleep trainer clock for ESP32-S3-Touch-LCD-2.1 · Flashed in the browser via Web Serial (esptool-js)
+    </div>
+  </footer>
+
+  <script type="module" src="app.js?v=4"></script>
+</body>
+</html>
